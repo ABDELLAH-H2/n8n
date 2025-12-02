@@ -1,0 +1,379 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "path": "design-system-input",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "bf75aa93-16ee-47f3-a209-58d976d5edaa",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        16,
+        336
+      ],
+      "webhookId": "design-system-input"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "api"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "llama-3.3-70b-versatile"
+            },
+            {
+              "name": "messages",
+              "value": "={{ [{\"role\": \"user\", \"content\": ($json.query.prompt || \"Modern Tech Brand\") + \"\\n\\nAct as a UI/UX Design Architect. Generate a complete design system. Return ONLY valid JSON. Structure: { meta: {brand_name, mood}, colors: { primary: '#hex', secondary: '#hex', accent: '#hex', background: '#hex', text_main: '#hex' }, typography: { heading_font_family, heading_url, body_font_family, scale }, components: { button: { radius, padding }, card: { radius, border } }, css_vars: {}, custom_css: \\\"string\\\", theme_json: {} }\"}] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3416439e-fdf2-46fd-aa9a-13e8a89c2b20",
+      "name": "Groq AI (Llama 3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        240,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let content = $input.item.json.choices[0].message.content || \"\";\n\n// --- STEP 1: Basic Markdown Cleanup ---\ncontent = content.replace(/```json/gi, '').replace(/```/g, '').trim();\n\n// --- STEP 2: The \"Llama 3 Bug\" Fix (Backticks to Quotes) ---\ncontent = content.replace(/`([\\s\\S]*?)`/g, (match, inside) => {\n    // Escape double quotes inside and flatten newlines\n    let safe = inside.replace(/\"/g, '\\\\\"').replace(/\\n/g, ' ').replace(/\\r/g, '');\n    return `\"${safe}\"`;\n});\n\n// --- STEP 3: Remove comments ---\ncontent = content.replace(/^\\s*\\/\\/.*$/gm, '');\n\n// --- STEP 4: Isolate JSON object ---\nconst firstBracket = content.indexOf('{');\nconst lastBracket = content.lastIndexOf('}');\nif (firstBracket !== -1 && lastBracket !== -1) {\n    content = content.substring(firstBracket, lastBracket + 1);\n}\n\n// --- STEP 5: Parse ---\ntry {\n    // Remove trailing commas\n    content = content.replace(/,(\\s*[}\\]])/g, '$1');\n    const parsed = JSON.parse(content);\n    return { json: { design: parsed } };\n} catch (e) {\n    throw new Error(\"Parsing Failed: \" + e.message + \" | cleaned content: \" + content.substring(0, 100));\n}"
+      },
+      "id": "e33dd197-fcec-46ac-9712-f25ae87b2b69",
+      "name": "Clean JSON (Robust)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://image.pollinations.ai/prompt/Website%20Hero%20UI%20Mockup%20for%20{{$json.design.meta.brand_name.replace(/ /g,\"%20\")}},%20style%20{{$json.design.meta.mood.replace(/ /g,\"%20\")}},%20colors%20{{$json.design.colors.primary.replace(\"#\",\"\")}},%20high%20quality,%20modern%20ui,%20dribbble,%204k?width=1280&height=720&nologo=true&seed={{$runIndex}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "4e694339-abf1-4b48-b695-61ecf700db57",
+      "name": "Generate Visual Mockup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        688,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $node[\"Clean JSON (Robust)\"].json.design;\nconst c = d.colors || {};\nconst t = d.typography || {};\nconst cv = d.css_vars || {};\nconst meta = d.meta || { brand_name: \"Brand\", mood: \"Modern\" };\n\n// 1. CSS Vars\nlet vars = ':root {\\n';\nfor (const [key, value] of Object.entries(cv)) {\n  vars += `  --${key}: ${value};\\n`;\n}\nvars += '}';\n\n// 2. HTML Preview\nconst htmlContent = `\n<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>${meta.brand_name} Preview</title>\n  <link href=\"${t.heading_url || ''}\" rel=\"stylesheet\">\n  <style>\n    ${vars}\n    * { margin: 0; padding: 0; box-sizing: border-box; }\n    body { font-family: ${t.body_font_family || 'sans-serif'}; background: ${c.background || '#111'}; color: ${c.text_main || '#fff'}; }\n    h1,h2 { font-family: ${t.heading_font_family || 'sans-serif'}; }\n    .hero { min-height: 80vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 2rem; border-bottom: 1px solid ${c.text_main}20; }\n    .btn { padding: 14px 28px; background: ${c.primary || 'blue'}; border: none; border-radius: 8px; color: ${c.background}; font-weight: bold; cursor: pointer; text-transform: uppercase; margin-top: 1rem; }\n    .palette { display: flex; gap: 10px; margin-top: 40px; }\n    .swatch { width: 50px; height: 50px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2); }\n    ${d.custom_css}\n  </style>\n</head>\n<body>\n  <header class=\"hero\">\n     <small style=\"color:${c.accent}; letter-spacing:2px; text-transform:uppercase;\">${meta.mood} DESIGN SYSTEM</small>\n     <h1 style=\"font-size: 4rem; margin: 20px 0;\">${meta.brand_name}</h1>\n     <p style=\"max-width:600px; font-size:1.2rem; opacity:0.8;\">Experience the generated design system live. Colors, fonts, and spacing are applied directly from the JSON.</p>\n     <button class=\"btn\">Primary Action</button>\n     \n     <div class=\"palette\">\n        <div class=\"swatch\" style=\"background:${c.primary}\" title=\"Primary\"></div>\n        <div class=\"swatch\" style=\"background:${c.secondary}\" title=\"Secondary\"></div>\n        <div class=\"swatch\" style=\"background:${c.accent}\" title=\"Accent\"></div>\n        <div class=\"swatch\" style=\"background:${c.background}\" title=\"Background\"></div>\n     </div>\n  </header>\n</body>\n</html>`;\n\nreturn {\n  json: {\n    file_theme: JSON.stringify(d.theme_json, null, 2),\n    file_css: vars + '\\n' + d.custom_css,\n    file_html: htmlContent\n  }\n};"
+      },
+      "id": "6ea88bab-7fac-4eb0-a6cb-79fb9b0f9cc0",
+      "name": "Prepare Code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "jsonToBinary",
+        "convertAllData": false,
+        "sourceKey": "file_html",
+        "destinationKey": "index.html",
+        "options": {}
+      },
+      "id": "fd8e6f73-0c20-4702-a6b8-dd658e47de2c",
+      "name": "Bin HTML",
+      "type": "n8n-nodes-base.moveBinaryData",
+      "typeVersion": 1,
+      "position": [
+        896,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "jsonToBinary",
+        "convertAllData": false,
+        "sourceKey": "file_theme",
+        "destinationKey": "theme.json",
+        "options": {}
+      },
+      "id": "df1cd610-9463-4f08-812f-1333d91de8d5",
+      "name": "Bin Theme",
+      "type": "n8n-nodes-base.moveBinaryData",
+      "typeVersion": 1,
+      "position": [
+        1056,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "jsonToBinary",
+        "convertAllData": false,
+        "sourceKey": "file_css",
+        "destinationKey": "style.css",
+        "options": {}
+      },
+      "id": "bcc71d63-d425-49d3-bb3d-2cc840a37a72",
+      "name": "Bin CSS",
+      "type": "n8n-nodes-base.moveBinaryData",
+      "typeVersion": 1,
+      "position": [
+        1216,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "mergeByPosition",
+        "options": {}
+      },
+      "id": "d318cbc7-a15c-49b0-a7d5-eab05a256314",
+      "name": "Merge Assets",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "compress",
+        "outputFormat": "gzip"
+      },
+      "id": "1189006b-b82f-416d-ba77-5e5e46395ed1",
+      "name": "ZIP Package",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1,
+      "position": [
+        1648,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "options": {}
+      },
+      "id": "45e430b7-d086-4815-8c45-8fec9b269229",
+      "name": "Download ZIP",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1872,
+        336
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Groq AI (Llama 3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq AI (Llama 3)": {
+      "main": [
+        [
+          {
+            "node": "Clean JSON (Robust)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean JSON (Robust)": {
+      "main": [
+        [
+          {
+            "node": "Generate Visual Mockup",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Visual Mockup": {
+      "main": [
+        [
+          {
+            "node": "Merge Assets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Code": {
+      "main": [
+        [
+          {
+            "node": "Bin HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bin HTML": {
+      "main": [
+        [
+          {
+            "node": "Bin Theme",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bin Theme": {
+      "main": [
+        [
+          {
+            "node": "Bin CSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bin CSS": {
+      "main": [
+        [
+          {
+            "node": "Merge Assets",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Assets": {
+      "main": [
+        [
+          {
+            "node": "ZIP Package",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ZIP Package": {
+      "main": [
+        [
+          {
+            "node": "Download ZIP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {
+    "Webhook Trigger": [
+      {
+        "headers": {
+          "host": "localhost:5678",
+          "user-agent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0",
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "accept-language": "en-US,en;q=0.5",
+          "accept-encoding": "gzip, deflate, br, zstd",
+          "connection": "keep-alive",
+          "cookie": "rl_session=RudderEncrypt%3AU2FsdGVkX1%2BptlZ7m48oxeQLOBDSkVL57zOG0gOzXjnCmmkBYr2kDw7AuV9AeukE2WEjIExkfBZyuJPIFE3lC533VOVyhormqn9qEGYJqSdA8tnhcVNqxfL9lRbaY%2FYFxJv%2FQtLjf2HtNWZd3aPKEA%3D%3D; rl_anonymous_id=RudderEncrypt%3AU2FsdGVkX1%2BeckeIWPsfzF81aXIjd%2BRSHk2rLRyhGtF5n3q5oRiVVXXp3f198d5bn2sUGe69GSuy7XZbw51PAg%3D%3D; rl_page_init_referrer=RudderEncrypt%3AU2FsdGVkX19XvZvNzHAQybT%2Fodtnzhrxi5bcDov9kE0%3D; rl_page_init_referring_domain=RudderEncrypt%3AU2FsdGVkX19MSp0rWEdkyLkvoKg8%2Fg358TnBkbz%2Be7Q%3D; rl_user_id=RudderEncrypt%3AU2FsdGVkX18%2FxaeZWeW0txfGfy7ADdpSXFkoFwIfwgEv45%2FffdmLwNjZFadotf6EdRSzyp4FzTF23ICq35ntGgqG5rz3uqyJn7e35r2mbvrNMrVrxQrPn0i1mL%2Fs4KW09K4hoSb%2BDau5vJ0c69%2FY2E13XXPODIfcodGhSpaBBvI%3D; rl_trait=RudderEncrypt%3AU2FsdGVkX1%2FNc59pTLDbARfBKFzKEv%2BF6%2BTZoGZ1y1t%2Fx%2FjPygJG2HZFfKecPVZznZSBPIbIP25QdElxtWDPk2QVuhJHvnZKelL8H1VmETQDwmRmJOK%2BGLVlkcsUzosFbRZW75Id1oLuWRVRsB%2BqFKGGzBPjMHbFHRfTJIJFpog%3D; ph_phc_4URIAm1uYfJO7j8kWSe0J8lc8IqnstRLS7Jx8NcakHo_posthog=%7B%22distinct_id%22%3A%224175aa5a90e778574d15de13b8ac3d4aeb01d046ee687a53fd0d1469a5d1726c%2380f6fc85-01c2-443a-8b8e-5306da6cba34%22%2C%22%24sesid%22%3A%5B1764711372177%2C%22019ae0df-ecba-7b73-a447-d1625dfa93ed%22%2C1764709362873%5D%2C%22%24epp%22%3Atrue%2C%22%24initial_person_info%22%3A%7B%22r%22%3A%22%24direct%22%2C%22u%22%3A%22http%3A%2F%2Flocalhost%3A5678%2Fsetup%22%7D%7D",
+          "upgrade-insecure-requests": "1",
+          "sec-fetch-dest": "document",
+          "sec-fetch-mode": "navigate",
+          "sec-fetch-site": "none",
+          "sec-fetch-user": "?1",
+          "priority": "u=0, i"
+        },
+        "params": {},
+        "query": {
+          "prompt": "A futuristic high-tech laptop brand called OrionSystems using deep matte black bg and bright neon orange accents and robotic tech fonts with angled cyberpunk cards and glowing buttons"
+        },
+        "webhookUrl": "http://localhost:5678/webhook-test/design-system-input",
+        "executionMode": "test"
+      }
+    ],
+    "Groq AI (Llama 3)": [
+      {
+        "id": "chatcmpl-f43b5907-3351-4f7d-9d6d-1e3a4389201e",
+        "object": "chat.completion",
+        "created": 1764711475,
+        "model": "llama-3.3-70b-versatile",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "```json\n{\n  \"meta\": {\n    \"brand_name\": \"OrionSystems\",\n    \"mood\": \"cyberpunk\"\n  },\n  \"colors\": {\n    \"primary\": \"#1a1d23\",\n    \"secondary\": \"#2f343a\",\n    \"accent\": \"#ff8c00\",\n    \"background\": \"#0e0f11\",\n    \"text_main\": \"#ffffff\"\n  },\n  \"typography\": {\n    \"heading_font_family\": \"Montserrat\",\n    \"heading_url\": \"https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&display=swap\",\n    \"body_font_family\": \"Open Sans\",\n    \"scale\": {\n      \"heading\": {\n        \"h1\": \"2.5rem\",\n        \"h2\": \"2rem\",\n        \"h3\": \"1.75rem\"\n      },\n      \"body\": {\n        \"p\": \"1rem\"\n      }\n    }\n  },\n  \"components\": {\n    \"button\": {\n      \"radius\": \"0.5rem\",\n      \"padding\": \"1rem 2rem\"\n    },\n    \"card\": {\n      \"radius\": \"1rem\",\n      \"border\": \"1px solid #2f343a\"\n    }\n  },\n  \"css_vars\": {\n    \"--primary\": \"#1a1d23\",\n    \"--secondary\": \"#2f343a\",\n    \"--accent\": \"#ff8c00\",\n    \"--background\": \"#0e0f11\",\n    \"--text-main\": \"#ffffff\"\n  },\n  \"custom_css\": \".glowing-button { box-shadow: 0 0 10px #ff8c00; transition: all 0.3s ease; } .glowing-button:hover { box-shadow: 0 0 20px #ff8c00; }\",\n  \"theme_json\": {\n    \"theme\": \"dark\",\n    \"version\": \"1.0.0\"\n  }\n}\n```"
+            },
+            "logprobs": null,
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "queue_time": 0.091408991,
+          "prompt_tokens": 177,
+          "prompt_time": 0.008443561,
+          "completion_tokens": 415,
+          "completion_time": 0.928036971,
+          "total_tokens": 592,
+          "total_time": 0.936480532
+        },
+        "usage_breakdown": null,
+        "system_fingerprint": "fp_dae98b5ecb",
+        "x_groq": {
+          "id": "req_01kbgg0940fvpv2v3kc6p4sq5s",
+          "seed": 102433240
+        },
+        "service_tier": "on_demand"
+      }
+    ]
+  },
+  "meta": {
+    "instanceId": "4175aa5a90e778574d15de13b8ac3d4aeb01d046ee687a53fd0d1469a5d1726c"
+  }
+}
